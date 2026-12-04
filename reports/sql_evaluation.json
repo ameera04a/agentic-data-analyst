@@ -1,0 +1,109 @@
+{
+  "total_cases": 10,
+  "execution_success_rate": 1.0,
+  "result_accuracy": 1.0,
+  "retry_rate": 0.0,
+  "average_latency_seconds": 12.43,
+  "cases": [
+    {
+      "id": "orders_count",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 2.81,
+      "generated_sql": "SELECT COUNT(*) FROM orders;",
+      "final_answer": "The dataset contains **99,441** orders.",
+      "error": null
+    },
+    {
+      "id": "total_payments",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 2.05,
+      "generated_sql": "SELECT SUM(payment_value) AS total_payment_value\nFROM public.order_payments;",
+      "final_answer": "16008872.12",
+      "error": null
+    },
+    {
+      "id": "delivered_orders",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 2.59,
+      "generated_sql": "SELECT COUNT(*) AS delivered_orders\nFROM public.orders\nWHERE order_status = 'delivered';",
+      "final_answer": "96478",
+      "error": null
+    },
+    {
+      "id": "orders_by_status",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 3.51,
+      "generated_sql": "SELECT order_status, COUNT(*) AS order_count\nFROM public.orders\nGROUP BY order_status\nORDER BY order_status;",
+      "final_answer": "**Orders per status**\n\n| order_status | order_count |\n|--------------|-------------|\n| approved     | 2 |\n| canceled     | 625 |\n| created      | 5 |\n| delivered    | 96\u202f478 |\n| invoiced     | 314 |\n| processing   | 301 |\n| shipped      | 1\u202f107 |\n| unavailable  | 609 |",
+      "error": null
+    },
+    {
+      "id": "payments_by_type",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 18.65,
+      "generated_sql": "SELECT\n    payment_type,\n    SUM(payment_value) AS total_payment\nFROM\n    public.order_payments\nGROUP BY\n    payment_type;",
+      "final_answer": "| payment_type | total_payment |\n|--------------|---------------|\n| not_defined  | 0.00          |\n| boleto       | 2869361.27    |\n| debit_card   | 217989.79     |\n| voucher      | 379436.87     |\n| credit_card  | 12542084.19   |",
+      "error": null
+    },
+    {
+      "id": "top_payment_methods",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 18.55,
+      "generated_sql": "SELECT\n    payment_type,\n    SUM(payment_value) AS total_payment_value\nFROM\n    public.order_payments\nGROUP BY\n    payment_type\nORDER BY\n    total_payment_value DESC\nLIMIT 3;",
+      "final_answer": "- credit_card: 12542084.19  \n- boleto: 2869361.27  \n- voucher: 379436.87",
+      "error": null
+    },
+    {
+      "id": "top_customer_states",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 19.87,
+      "generated_sql": "SELECT c.customer_state, SUM(op.payment_value) AS total_payment\nFROM order_payments op\nJOIN orders o ON op.order_id = o.order_id\nJOIN customers c ON o.customer_id = c.customer_id\nGROUP BY c.customer_state\nORDER BY total_payment DESC\nLIMIT 5;",
+      "final_answer": "The five customer states with the highest total payment value are:\n\n| Customer State | Total Payment |\n|----------------|---------------|\n| SP | 5,998,226.96 |\n| RJ | 2,144,379.69 |\n| MG | 1,872,257.26 |\n| RS | 890,898.54 |\n| PR | 811,156.38 |",
+      "error": null
+    },
+    {
+      "id": "items_per_order",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 19.25,
+      "generated_sql": "SELECT AVG(cnt)::numeric AS average_items_per_order\nFROM (\n    SELECT order_id, COUNT(*) AS cnt\n    FROM public.order_items\n    GROUP BY order_id\n) AS order_counts;",
+      "final_answer": "The average number of items per order (for orders that have at least one order item) is **1.1417306873695093**.",
+      "error": null
+    },
+    {
+      "id": "top_product_categories",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 19.51,
+      "generated_sql": "SELECT p.product_category_name, SUM(oi.price) AS total_price\nFROM public.order_items oi\nJOIN public.products p ON oi.product_id = p.product_id\nGROUP BY p.product_category_name\nORDER BY total_price DESC\nLIMIT 5;",
+      "final_answer": "| product_category_name      | total_price |\n|----------------------------|-------------|\n| beleza_saude               | 1258681.34 |\n| relogios_presentes         | 1205005.68 |\n| cama_mesa_banho            | 1036988.68 |\n| esporte_lazer              | 988048.97 |\n| informatica_acessorios     | 911954.32 |",
+      "error": null
+    },
+    {
+      "id": "average_payment_per_order",
+      "execution_success": true,
+      "correct": true,
+      "retry_count": 0,
+      "latency_seconds": 17.52,
+      "generated_sql": "SELECT AVG(order_total) AS average_total_payment_per_order\nFROM (\n    SELECT order_id, SUM(payment_value) AS order_total\n    FROM public.order_payments\n    GROUP BY order_id\n) AS per_order;",
+      "final_answer": "The average total payment value per order with recorded payments is **160.9902666934835076**.",
+      "error": null
+    }
+  ]
+}
