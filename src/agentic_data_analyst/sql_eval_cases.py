@@ -1,15 +1,36 @@
-from typing import TypedDict
+from decimal import Decimal
+from typing import Literal, TypedDict
+
+
+class ExactColumn(TypedDict):
+    reference_column: str
+    kind: Literal["count", "money", "text"]
+
+
+class AverageColumn(TypedDict):
+    reference_column: str
+    kind: Literal["average"]
+    abs_tolerance: Decimal
+
+
+ColumnRule = ExactColumn | AverageColumn
 
 
 class SqlEvalCase(TypedDict):
     id: str
     question: str
     reference_sql: str
+    row_order: Literal["ordered", "unordered"]
+    columns: tuple[ColumnRule, ...]
 
 
 SQL_EVAL_CASES: list[SqlEvalCase] = [
     {
         "id": "orders_count",
+        "row_order": "unordered",
+        "columns": (
+            {"reference_column": "order_count", "kind": "count"},
+        ),
         "question": (
             "How many orders are in the dataset?"
         ),
@@ -20,6 +41,10 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "total_payments",
+        "row_order": "unordered",
+        "columns": (
+            {"reference_column": "total_payment", "kind": "money"},
+        ),
         "question": (
             "What is the total payment value "
             "across all orders?"
@@ -31,6 +56,10 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "delivered_orders",
+        "row_order": "unordered",
+        "columns": (
+            {"reference_column": "delivered_count", "kind": "count"},
+        ),
         "question": (
             "How many orders have a delivered status?"
         ),
@@ -42,6 +71,11 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "orders_by_status",
+        "row_order": "unordered",
+        "columns": (
+            {"reference_column": "order_status", "kind": "text"},
+            {"reference_column": "order_count", "kind": "count"},
+        ),
         "question": (
             "How many orders belong to each "
             "order status?"
@@ -57,6 +91,11 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "payments_by_type",
+        "row_order": "unordered",
+        "columns": (
+            {"reference_column": "payment_type", "kind": "text"},
+            {"reference_column": "total_payment", "kind": "money"},
+        ),
         "question": (
             "What is the total payment value "
             "for each payment type?"
@@ -72,9 +111,16 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "top_payment_methods",
+        "row_order": "ordered",
+        "columns": (
+            {"reference_column": "payment_type", "kind": "text"},
+            {"reference_column": "total_payment", "kind": "money"},
+        ),
         "question": (
             "Which three payment types have "
-            "the highest total payment value?"
+            "the highest total payment value? List them in descending "
+            "order by total payment value, breaking ties alphabetically "
+            "by payment type."
         ),
         "reference_sql": """
             SELECT
@@ -88,9 +134,16 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "top_customer_states",
+        "row_order": "ordered",
+        "columns": (
+            {"reference_column": "customer_state", "kind": "text"},
+            {"reference_column": "total_payment", "kind": "money"},
+        ),
         "question": (
             "Which five customer states have "
-            "the highest total payment value?"
+            "the highest total payment value? List them in descending "
+            "order by total payment value, breaking ties alphabetically "
+            "by customer state."
         ),
         "reference_sql": """
             SELECT
@@ -108,6 +161,14 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "items_per_order",
+        "row_order": "unordered",
+        "columns": (
+            {
+                "reference_column": "average_items",
+                "kind": "average",
+                "abs_tolerance": Decimal("0.000001"),
+            },
+        ),
         "question": (
             "What is the average number of "
             "items per order that has at least "
@@ -126,10 +187,17 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "top_product_categories",
+        "row_order": "ordered",
+        "columns": (
+            {"reference_column": "product_category_name", "kind": "text"},
+            {"reference_column": "total_item_price", "kind": "money"},
+        ),
         "question": (
             "Which five product categories have "
             "the highest total item price, "
-            "excluding freight?"
+            "excluding freight? List them in descending order by total "
+            "item price, breaking ties alphabetically by product category "
+            "name."
         ),
         "reference_sql": """
             SELECT
@@ -147,6 +215,14 @@ SQL_EVAL_CASES: list[SqlEvalCase] = [
     },
     {
         "id": "average_payment_per_order",
+        "row_order": "unordered",
+        "columns": (
+            {
+                "reference_column": "average_payment",
+                "kind": "average",
+                "abs_tolerance": Decimal("0.000001"),
+            },
+        ),
         "question": (
             "What is the average total payment "
             "value per order with recorded payments?"
