@@ -1,7 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy.dialects import postgresql
+from typing import Any
+from uuid import UUID, uuid4
+
 from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
     Computed,
     DateTime,
     ForeignKey,
@@ -11,15 +15,18 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from pgvector.sqlalchemy import Vector
-from agentic_data_analyst.embedding_config import (
-    EMBEDDING_CONFIG,
-)
 
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from pgvector.sqlalchemy import Vector
+
+from agentic_data_analyst.analysis_status import AnalysisStatus
+from agentic_data_analyst.embedding_config import EMBEDDING_CONFIG
 class Base(DeclarativeBase):
     pass
 
@@ -285,4 +292,95 @@ class SchemaDocument(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+class Analysis(Base):
+    __tablename__ = "analyses"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN "
+            "('queued', 'running', 'completed', 'failed')",
+            name="ck_analyses_valid_status",
+        ),
+        CheckConstraint(
+            "retry_count >= 0",
+            name="ck_analyses_retry_count",
+        ),
+        {"schema": "app"},
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+
+    question: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=AnalysisStatus.QUEUED.value,
+        server_default=AnalysisStatus.QUEUED.value,
+        index=True,
+    )
+
+    answer: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    generated_sql: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    query_result: Mapped[dict[str, Any] | None] = (
+        mapped_column(
+            JSONB,
+            nullable=True,
+        )
+    )
+
+    execution_success: Mapped[bool | None] = (
+        mapped_column(
+            Boolean,
+            nullable=True,
+        )
+    )
+
+    retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
