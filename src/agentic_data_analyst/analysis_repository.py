@@ -1,6 +1,6 @@
 from typing import Any
 from uuid import UUID
-
+from datetime import datetime
 from sqlalchemy import select, update, func
 from sqlalchemy.orm import Session
 
@@ -149,4 +149,72 @@ class AnalysisRepository:
             self.session.execute(statement)
             .scalar_one_or_none()
             is not None
+        )
+    def find_stale_queued(
+        self,
+        older_than: datetime,
+        newer_than: datetime,
+        limit: int = 20,
+    ) -> list[UUID]:
+
+        statement = (
+            select(Analysis.id)
+            .where(
+                Analysis.status
+                == AnalysisStatus.QUEUED.value,
+                Analysis.created_at <= older_than,
+                Analysis.created_at > newer_than,
+            )
+            .order_by(Analysis.created_at.asc())
+            .limit(limit)
+        )
+
+        return list(
+            self.session.scalars(statement).all()
+        )
+    def fail_stale_running(
+        self,
+        older_than: datetime,
+    ) -> list[UUID]:
+
+        statement = (
+            update(Analysis)
+            .where(
+                Analysis.status
+                == AnalysisStatus.RUNNING.value,
+                Analysis.started_at <= older_than,
+            )
+            .values(
+                status=AnalysisStatus.FAILED.value,
+                error="Analysis execution was interrupted.",
+                completed_at=func.now(),
+            )
+            .returning(Analysis.id)
+        )
+
+        return list(
+            self.session.scalars(statement).all()
+        )
+    def fail_expired_queued(
+        self,
+        older_than: datetime,
+    ) -> list[UUID]:
+
+        statement = (
+            update(Analysis)
+            .where(
+                Analysis.status
+                == AnalysisStatus.QUEUED.value,
+                Analysis.created_at <= older_than,
+            )
+            .values(
+                status=AnalysisStatus.FAILED.value,
+                error="Analysis exceeded the queue time limit.",
+                completed_at=func.now(),
+            )
+            .returning(Analysis.id)
+        )
+
+        return list(
+            self.session.scalars(statement).all()
         )

@@ -1,4 +1,46 @@
 services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory-policy
+      - noeviction
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  beat:
+    image: agentic-data-analyst-worker
+    restart: unless-stopped
+
+    env_file:
+      - .env
+      - .env.worker
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    command:
+      - celery
+      - -A
+      - agentic_data_analyst.celery_app:celery_app
+      - beat
+      - --loglevel=INFO
+      - --schedule=/tmp/celerybeat-schedule
+      
   db:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
@@ -21,5 +63,36 @@ services:
       timeout: 5s
       retries: 10
 
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+      - .env.worker
+
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    volumes:
+      - model_cache:/home/appuser/.cache/huggingface
+
+    command:
+      - celery
+      - -A
+      - agentic_data_analyst.celery_app:celery_app
+      - worker
+      - --loglevel=INFO
+      - --pool=prefork
+      - --concurrency=2
+
 volumes:
   postgres_data:
+  redis_data:
+  model_cache:

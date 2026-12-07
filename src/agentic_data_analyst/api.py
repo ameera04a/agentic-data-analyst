@@ -15,6 +15,10 @@ from agentic_data_analyst.api_schemas import (
     HealthResponse,
 )
 
+from agentic_data_analyst.analyst_service import (
+    AnalystService,
+    AnalystBusyError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +68,12 @@ def ask(
             execution_success=result.execution_success,
             retry_count=result.retry_count,
         )
-
+    except AnalystBusyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The analyst is busy. Please try again.",
+            headers={"Retry-After": "5"},
+        ) from exc
     except Exception as exc:
         logger.exception("Analyst request failed")
 

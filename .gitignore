@@ -223,3 +223,4 @@ data/raw/
 
 # IDE
 .vscode/
+.env.worker

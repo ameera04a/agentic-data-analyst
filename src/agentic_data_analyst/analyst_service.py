@@ -21,18 +21,38 @@ class AnalysisResult:
     sql: str
     execution_success: bool
     retry_count: int
+    query_result: dict[str, Any]
+
+class AnalystBusyError(Exception):
+    pass
 
 
 class AnalystService:
-    def __init__(self, graph: AnalystGraph):
+    def __init__(
+        self,
+        graph: AnalystGraph,
+        lock_timeout: float = 5.0,
+    ):
         self.graph = graph
         self.graph_lock = Lock()
+        self.lock_timeout = lock_timeout
 
     def ask(self, question: str) -> AnalysisResult:
         state = initial_analyst_state(question)
 
-        with self.graph_lock:
+        acquired = self.graph_lock.acquire(
+            timeout=self.lock_timeout
+        )
+
+        if not acquired:
+            raise AnalystBusyError(
+                "The analyst is currently busy."
+            )
+
+        try:
             result = self.graph.invoke(state)
+        finally:
+            self.graph_lock.release()
 
         execution_success = not result[
             "query_result"
@@ -47,4 +67,5 @@ class AnalystService:
             sql=result["generated_sql"],
             execution_success=execution_success,
             retry_count=result["retry_count"],
+            query_result=result["query_result"],
         )
