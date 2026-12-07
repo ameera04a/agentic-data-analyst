@@ -1,7 +1,11 @@
 from agentic_data_analyst.analyst_service import (
     AnalystService,
 )
+import pytest
 
+from agentic_data_analyst.analyst_service import (
+    AnalystBusyError,
+)
 
 class FakeGraph:
     def invoke(self, state):
@@ -25,3 +29,17 @@ def test_analyst_service_success():
     assert result.execution_success is True
     assert result.retry_count == 0
     assert result.sql == "SELECT COUNT(*) FROM orders"
+
+def test_analyst_service_busy():
+    service = AnalystService(
+        FakeGraph(),
+        lock_timeout=0.01,
+    )
+
+    service.graph_lock.acquire()
+
+    try:
+        with pytest.raises(AnalystBusyError):
+            service.ask("How many orders?")
+    finally:
+        service.graph_lock.release()
