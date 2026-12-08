@@ -1,11 +1,10 @@
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from agentic_data_analyst.config import settings
 from agentic_data_analyst.models import Base
-
+from alembic import context
 
 config = context.config
 
@@ -48,6 +47,10 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(
             connection=connection,
+            include_schemas=True,
+            include_name=lambda name, kind, parents: (
+                kind != "schema" or name in (None, "app")
+            ),
             target_metadata=target_metadata,
         )
 

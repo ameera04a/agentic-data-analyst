@@ -1,23 +1,25 @@
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
-from datetime import datetime
-from sqlalchemy import select, update, func
+
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from agentic_data_analyst.analysis_status import (
     AnalysisStatus,
 )
+from agentic_data_analyst.config import settings
 from agentic_data_analyst.models import Analysis
 
 
 class AnalysisRepository:
-
     def __init__(self, session: Session):
         self.session = session
 
-    def create(self, question: str) -> Analysis:
+    def create(self, question: str, user_id: UUID) -> Analysis:
 
         analysis = Analysis(
+            user_id=user_id,
             question=question,
             title=question[:200],
             status=AnalysisStatus.QUEUED.value,
@@ -38,14 +40,26 @@ class AnalysisRepository:
             analysis_id,
         )
 
+    def owned(
+        self, analysis_id: UUID, user_id: UUID, *, lock: bool = False
+    ) -> Analysis | None:
+        query = select(Analysis).where(
+            Analysis.id == analysis_id, Analysis.user_id == user_id
+        )
+        if lock:
+            query = query.with_for_update()
+        return self.session.scalar(query)
+
     def list_recent(
         self,
+        user_id: UUID,
         limit: int = 20,
         offset: int = 0,
     ) -> list[Analysis]:
 
         statement = (
             select(Analysis)
+            .where(Analysis.user_id == user_id)
             .order_by(
                 Analysis.created_at.desc(),
                 Analysis.id.desc(),
@@ -54,9 +68,7 @@ class AnalysisRepository:
             .offset(offset)
         )
 
-        return list(
-            self.session.scalars(statement).all()
-        )
+        return list(self.session.scalars(statement).all())
 
     def mark_running(
         self,
@@ -67,8 +79,9 @@ class AnalysisRepository:
             update(Analysis)
             .where(
                 Analysis.id == analysis_id,
-                Analysis.status
-                == AnalysisStatus.QUEUED.value,
+                Analysis.created_at
+                > func.now() - timedelta(seconds=settings.queue_ttl_seconds),
+                Analysis.status == AnalysisStatus.QUEUED.value,
             )
             .values(
                 status=AnalysisStatus.RUNNING.value,
@@ -77,11 +90,7 @@ class AnalysisRepository:
             .returning(Analysis.id)
         )
 
-        return (
-            self.session.execute(statement)
-            .scalar_one_or_none()
-            is not None
-        )
+        return self.session.execute(statement).scalar_one_or_none() is not None
 
     def mark_completed(
         self,
@@ -96,8 +105,7 @@ class AnalysisRepository:
             update(Analysis)
             .where(
                 Analysis.id == analysis_id,
-                Analysis.status
-                == AnalysisStatus.RUNNING.value,
+                Analysis.status == AnalysisStatus.RUNNING.value,
             )
             .values(
                 status=AnalysisStatus.COMPLETED.value,
@@ -112,11 +120,7 @@ class AnalysisRepository:
             .returning(Analysis.id)
         )
 
-        return (
-            self.session.execute(statement)
-            .scalar_one_or_none()
-            is not None
-        )
+        return self.session.execute(statement).scalar_one_or_none() is not None
 
     def mark_failed(
         self,
@@ -131,8 +135,7 @@ class AnalysisRepository:
             update(Analysis)
             .where(
                 Analysis.id == analysis_id,
-                Analysis.status
-                == AnalysisStatus.RUNNING.value,
+                Analysis.status == AnalysisStatus.RUNNING.value,
             )
             .values(
                 status=AnalysisStatus.FAILED.value,
@@ -145,12 +148,9 @@ class AnalysisRepository:
             .returning(Analysis.id)
         )
 
-        return (
-            self.session.execute(statement)
-            .scalar_one_or_none()
-            is not None
-        )
-    def find_stale_queued(
+        return self.session.execute(statement).scalar_one_or_none() is not None
+
+    def reserve_stale_queued(
         self,
         older_than: datetime,
         newer_than: datetime,
@@ -160,18 +160,28 @@ class AnalysisRepository:
         statement = (
             select(Analysis.id)
             .where(
-                Analysis.status
-                == AnalysisStatus.QUEUED.value,
+                Analysis.status == AnalysisStatus.QUEUED.value,
                 Analysis.created_at <= older_than,
                 Analysis.created_at > newer_than,
+                or_(
+                    Analysis.last_recovery_at.is_(None),
+                    Analysis.last_recovery_at <= older_than,
+                ),
             )
+            .with_for_update(skip_locked=True)
             .order_by(Analysis.created_at.asc())
             .limit(limit)
         )
 
-        return list(
-            self.session.scalars(statement).all()
-        )
+        ids = list(self.session.scalars(statement))
+        if ids:
+            self.session.execute(
+                update(Analysis)
+                .where(Analysis.id.in_(ids))
+                .values(last_recovery_at=func.now())
+            )
+        return ids
+
     def fail_stale_running(
         self,
         older_than: datetime,
@@ -180,8 +190,7 @@ class AnalysisRepository:
         statement = (
             update(Analysis)
             .where(
-                Analysis.status
-                == AnalysisStatus.RUNNING.value,
+                Analysis.status == AnalysisStatus.RUNNING.value,
                 Analysis.started_at <= older_than,
             )
             .values(
@@ -192,9 +201,8 @@ class AnalysisRepository:
             .returning(Analysis.id)
         )
 
-        return list(
-            self.session.scalars(statement).all()
-        )
+        return list(self.session.scalars(statement).all())
+
     def fail_expired_queued(
         self,
         older_than: datetime,
@@ -203,8 +211,7 @@ class AnalysisRepository:
         statement = (
             update(Analysis)
             .where(
-                Analysis.status
-                == AnalysisStatus.QUEUED.value,
+                Analysis.status == AnalysisStatus.QUEUED.value,
                 Analysis.created_at <= older_than,
             )
             .values(
@@ -215,6 +222,4 @@ class AnalysisRepository:
             .returning(Analysis.id)
         )
 
-        return list(
-            self.session.scalars(statement).all()
-        )
+        return list(self.session.scalars(statement).all())

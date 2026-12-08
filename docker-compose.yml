@@ -22,6 +22,7 @@ services:
       timeout: 5s
       retries: 5
   beat:
+    pull_policy: never
     image: agentic-data-analyst-worker
     restart: unless-stopped
 
@@ -30,6 +31,8 @@ services:
       - .env.worker
 
     depends_on:
+      worker:
+        condition: service_started
       redis:
         condition: service_healthy
 
@@ -51,7 +54,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -64,6 +67,7 @@ services:
       retries: 10
 
   worker:
+    image: agentic-data-analyst-worker
     build:
       context: .
       dockerfile: Dockerfile

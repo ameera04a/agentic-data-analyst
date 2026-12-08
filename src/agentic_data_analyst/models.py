@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -18,15 +19,13 @@ from sqlalchemy import (
     Uuid,
     func,
 )
-
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from pgvector.sqlalchemy import Vector
-
 from agentic_data_analyst.analysis_status import AnalysisStatus
 from agentic_data_analyst.embedding_config import EMBEDDING_CONFIG
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -221,8 +220,6 @@ class OrderPayment(Base):
     )
 
 
-
-
 class SchemaDocument(Base):
     __tablename__ = "schema_documents"
 
@@ -293,19 +290,33 @@ class SchemaDocument(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("email = lower(trim(email))", name="ck_users_normalized_email"),
+        {"schema": "app"},
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+
+
 class Analysis(Base):
     __tablename__ = "analyses"
 
     __table_args__ = (
         CheckConstraint(
-            "status IN "
-            "('queued', 'running', 'completed', 'failed')",
+            "status IN ('queued', 'running', 'completed', 'failed')",
             name="ck_analyses_valid_status",
         ),
         CheckConstraint(
             "retry_count >= 0",
             name="ck_analyses_retry_count",
         ),
+        Index("ix_analyses_owner_history", "user_id", "created_at", "id"),
         {"schema": "app"},
     )
 
@@ -314,6 +325,10 @@ class Analysis(Base):
         primary_key=True,
         default=uuid4,
     )
+
+    # Rows created before authentication retain a null owner.
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("app.users.id"))
+    last_recovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     question: Mapped[str] = mapped_column(
         Text,
@@ -343,18 +358,14 @@ class Analysis(Base):
         nullable=True,
     )
 
-    query_result: Mapped[dict[str, Any] | None] = (
-        mapped_column(
-            JSONB,
-            nullable=True,
-        )
+    query_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        nullable=True,
     )
 
-    execution_success: Mapped[bool | None] = (
-        mapped_column(
-            Boolean,
-            nullable=True,
-        )
+    execution_success: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
     )
 
     retry_count: Mapped[int] = mapped_column(

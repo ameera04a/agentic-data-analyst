@@ -1,21 +1,19 @@
-from agentic_data_analyst.job_service import JobService
+"""Submit through the same authenticated admission path as the frontend."""
+
+from getpass import getpass
+
+import httpx
 
 
 def main():
-
-    question = input("Enter your question: ").strip()
-
-    if not question:
-        print("Question cannot be empty.")
-        return
-
-    service = JobService()
-
-    submission = service.submit(question)
-
-    print("Analysis accepted.")
-    print(f"Analysis ID: {submission.analysis_id}")
-    print(f"Status: {submission.status}")
+    token = getpass("Access token: ")
+    question = input("Question: ").strip()
+    response = httpx.post(
+        "http://127.0.0.1:8000/analyses",
+        json={"question": question},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    print(response.status_code, response.json())
 
 
 if __name__ == "__main__":

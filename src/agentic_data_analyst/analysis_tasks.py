@@ -4,11 +4,10 @@ from uuid import UUID
 
 from celery.exceptions import SoftTimeLimitExceeded
 
-from agentic_data_analyst.celery_app import celery_app
 from agentic_data_analyst.analysis_repository import (
     AnalysisRepository,
 )
-
+from agentic_data_analyst.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +22,7 @@ def get_worker_analyst():
         AnalystService,
     )
 
-    return AnalystService(
-        build_analyst_graph()
-    )
+    return AnalystService(build_analyst_graph())
 
 
 @celery_app.task(
@@ -41,7 +38,6 @@ def execute_analysis(
     job_id = UUID(analysis_id)
 
     with SessionLocal.begin() as session:
-
         repository = AnalysisRepository(session)
 
         if not repository.mark_running(job_id):
@@ -55,17 +51,14 @@ def execute_analysis(
         question = analysis.question
 
     try:
-
         analyst = get_worker_analyst()
 
         result = analyst.ask(question)
 
         with SessionLocal.begin() as session:
-
             repository = AnalysisRepository(session)
 
             if result.execution_success:
-
                 safe_result = {
                     key: result.query_result[key]
                     for key in (
@@ -86,7 +79,6 @@ def execute_analysis(
                 )
 
             else:
-
                 updated = repository.mark_failed(
                     analysis_id=job_id,
                     error="Unable to complete the SQL query.",
@@ -102,9 +94,7 @@ def execute_analysis(
                 )
 
     except SoftTimeLimitExceeded:
-
         with SessionLocal.begin() as session:
-
             repository = AnalysisRepository(session)
 
             repository.mark_failed(
@@ -114,15 +104,13 @@ def execute_analysis(
 
         raise
 
-    except Exception:
-
-        logger.exception(
+    except Exception:  # noqa: BLE001 - sanitize model and database errors at the task boundary
+        logger.error(
             "Analysis execution failed: %s",
             job_id,
         )
 
         with SessionLocal.begin() as session:
-
             repository = AnalysisRepository(session)
 
             repository.mark_failed(
@@ -130,4 +118,4 @@ def execute_analysis(
                 error="Analysis could not be completed.",
             )
 
-        raise
+        raise RuntimeError("Analysis execution failed.") from None

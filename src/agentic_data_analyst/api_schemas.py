@@ -72,3 +72,12 @@ class AnalysisHistoryResponse(BaseModel):
     limit: int
     offset: int
     has_more: bool
+
+
+class RenameRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ErrorResponse(BaseModel):
+    detail: str
