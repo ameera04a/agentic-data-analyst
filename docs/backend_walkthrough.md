@@ -223,6 +223,29 @@ Get-Content -Raw tests/prefork_smoke.py | docker run --rm -i --network agentic-a
 
 ## Remaining limitations
 
+### Temporary guest extension
+
+Revision `a82c3f7e2190` follows `b734e09c1601`. Existing users have a NULL guest expiry and keep their email and hash. PostgreSQL requires both credentials for those users. A guest has a non-null indexed expiry, with both credential columns NULL. Normal login only selects a matching email. Registration always inserts a fresh registered identity. Downgrading refuses to restore non-null credentials while guest rows exist. Use the manual startup sequence above to apply the upgrade to the intended database after backup.
+
+`POST /auth/guest` takes no credentials, charges the peer's session window and returns HTTP 201 with the usual bearer-token shape. Guest JWTs carry an explicit guest kind and short expiration. Each authenticated lookup verifies the signature, token expiry, database expiry and matching identity kind. Guest `GET /users/me` returns id, account_type, guest_expires_at and remaining. Registered responses retain their original fields. Switching accounts leaves guest results under the original UUID.
+
+| Environment | Default | Meaning |
+|---|---:|---|
+| GUEST_ENABLED | false | Enable new guest sessions and live guest submissions. Existing unexpired sessions can still read their history. |
+| GUEST_TOKEN_MINUTES | 30 | Session and token lifetime, 1 through 1440 minutes. |
+| GUEST_DAILY_LIMIT | 3 | Identity submission cap, 1 through 3. |
+| GUEST_SESSIONS_PER_IP | 5 | Sessions per peer in a 24-hour fixed window. |
+| GUEST_SUBMISSIONS_PER_IP | 9 | Live submissions per peer in a 24-hour fixed window. |
+| GUEST_GLOBAL_BUDGET | 30 | Total guest submissions across peers in a 24-hour fixed window. |
+| GUEST_CLEANUP_BATCH | 25 | Maximum expired accounts per cleanup transaction, 1 through 500. |
+| GUEST_CLEANUP_SECONDS | 600 | Beat interval for cleanup. |
+
+The existing per-user submission rate check applies first. Inside the existing PostgreSQL admission lock, the service checks the outstanding limits, locks the guest identity, rechecks expiry and reserves the three daily quotas with one Redis Lua script. At most one guest job can be outstanding. The existing global queue cap still applies to every job. Each daily counter expires 86,400 seconds after its first use. A cap returns 429 with Retry-After. Global job saturation returns 503. A Redis outage fails admission closed. A database failure after Redis reservation can consume an allowance without creating a job. The conservative charge bounds spend across the two services. Keep the supplied Redis persistence and no-eviction settings. Lost Redis state can reset limits.
+
+The Beat task `guests.cleanup` shares the admission lock. It selects a bounded batch of expired guest UUIDs with no queued or running jobs, deletes their terminal analyses and then their user rows in one transaction. Registered users cannot satisfy the expiry predicate. Every guest can submit at most three analyses during its maximum one-day lifetime, bounding records per selected identity. Recovery must settle abandoned jobs before cleanup can remove their owners. Run the updated worker and Beat image even if guest creation is later disabled.
+
+One peer may represent a school or office behind NAT. Switching networks can bypass an IP limit and a fresh session gets a fresh identity allowance. The shared inference budget bounds exposure across both. Configure Uvicorn to trust forwarding headers only from the actual reverse proxy. The browser receives no API keys, password hashes or configurable owner IDs.
+
 Access tokens expire without refresh or individual token revocation. Duplicate registration discloses that an email exists. IP-based auth limits can group users behind a NAT. When deploying behind a proxy, configure Uvicorn's trusted proxy addresses to match the actual network boundary. Use HTTPS for traffic outside loopback.
 
 The admission lock serializes submissions. Offset pagination can shift during concurrent inserts. An HTTP retry after losing a successful submission response can create another job. A unique client submission key would be needed for idempotent request retries. Rate windows reset at expiry, allowing closely spaced bursts around that boundary.
