@@ -1,0 +1,352 @@
+[
+  {
+    "id": "monthly",
+    "title": "Monthly order trends",
+    "question": "How did order volume change each month?",
+    "generated_sql": "SELECT substr(CAST(order_purchase_timestamp AS text), 1, 7) AS month, count(*) AS orders\nFROM orders\nGROUP BY 1 ORDER BY 1",
+    "answer": "The highest monthly volume was 7,544 orders in 2017-11. The series includes only months with recorded orders.",
+    "query_result": {
+      "columns": [
+        "month",
+        "orders"
+      ],
+      "rows": [
+        {
+          "month": "2016-09",
+          "orders": 4
+        },
+        {
+          "month": "2016-10",
+          "orders": 324
+        },
+        {
+          "month": "2016-12",
+          "orders": 1
+        },
+        {
+          "month": "2017-01",
+          "orders": 800
+        },
+        {
+          "month": "2017-02",
+          "orders": 1780
+        },
+        {
+          "month": "2017-03",
+          "orders": 2682
+        },
+        {
+          "month": "2017-04",
+          "orders": 2404
+        },
+        {
+          "month": "2017-05",
+          "orders": 3700
+        },
+        {
+          "month": "2017-06",
+          "orders": 3245
+        },
+        {
+          "month": "2017-07",
+          "orders": 4026
+        },
+        {
+          "month": "2017-08",
+          "orders": 4331
+        },
+        {
+          "month": "2017-09",
+          "orders": 4285
+        },
+        {
+          "month": "2017-10",
+          "orders": 4631
+        },
+        {
+          "month": "2017-11",
+          "orders": 7544
+        },
+        {
+          "month": "2017-12",
+          "orders": 5673
+        },
+        {
+          "month": "2018-01",
+          "orders": 7269
+        },
+        {
+          "month": "2018-02",
+          "orders": 6728
+        },
+        {
+          "month": "2018-03",
+          "orders": 7211
+        },
+        {
+          "month": "2018-04",
+          "orders": 6939
+        },
+        {
+          "month": "2018-05",
+          "orders": 6873
+        },
+        {
+          "month": "2018-06",
+          "orders": 6167
+        },
+        {
+          "month": "2018-07",
+          "orders": 6292
+        },
+        {
+          "month": "2018-08",
+          "orders": 6512
+        },
+        {
+          "month": "2018-09",
+          "orders": 16
+        },
+        {
+          "month": "2018-10",
+          "orders": 4
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "id": "states",
+    "title": "Payments by state",
+    "question": "Which customer states recorded the highest payment value?",
+    "generated_sql": "SELECT customer_state, round(sum(payment_value), 2) AS payment_value\nFROM order_payments JOIN orders USING (order_id) JOIN customers USING (customer_id)\nGROUP BY customer_state ORDER BY payment_value DESC",
+    "answer": "SP ranks first with 5,998,226.96 payment value.",
+    "query_result": {
+      "columns": [
+        "customer_state",
+        "payment_value"
+      ],
+      "rows": [
+        {
+          "customer_state": "SP",
+          "payment_value": 5998226.96
+        },
+        {
+          "customer_state": "RJ",
+          "payment_value": 2144379.69
+        },
+        {
+          "customer_state": "MG",
+          "payment_value": 1872257.26
+        },
+        {
+          "customer_state": "RS",
+          "payment_value": 890898.54
+        },
+        {
+          "customer_state": "PR",
+          "payment_value": 811156.38
+        },
+        {
+          "customer_state": "SC",
+          "payment_value": 623086.43
+        },
+        {
+          "customer_state": "BA",
+          "payment_value": 616645.82
+        },
+        {
+          "customer_state": "DF",
+          "payment_value": 355141.08
+        },
+        {
+          "customer_state": "GO",
+          "payment_value": 350092.31
+        },
+        {
+          "customer_state": "ES",
+          "payment_value": 325967.55
+        },
+        {
+          "customer_state": "PE",
+          "payment_value": 324850.44
+        },
+        {
+          "customer_state": "CE",
+          "payment_value": 279464.03
+        },
+        {
+          "customer_state": "PA",
+          "payment_value": 218295.85
+        },
+        {
+          "customer_state": "MT",
+          "payment_value": 187029.29
+        },
+        {
+          "customer_state": "MA",
+          "payment_value": 152523.02
+        },
+        {
+          "customer_state": "PB",
+          "payment_value": 141545.72
+        },
+        {
+          "customer_state": "MS",
+          "payment_value": 137534.84
+        },
+        {
+          "customer_state": "PI",
+          "payment_value": 108523.97
+        },
+        {
+          "customer_state": "RN",
+          "payment_value": 102718.13
+        },
+        {
+          "customer_state": "AL",
+          "payment_value": 96962.06
+        },
+        {
+          "customer_state": "SE",
+          "payment_value": 75246.25
+        },
+        {
+          "customer_state": "TO",
+          "payment_value": 61485.33
+        },
+        {
+          "customer_state": "RO",
+          "payment_value": 60866.2
+        },
+        {
+          "customer_state": "AM",
+          "payment_value": 27966.93
+        },
+        {
+          "customer_state": "AC",
+          "payment_value": 19680.62
+        },
+        {
+          "customer_state": "AP",
+          "payment_value": 16262.8
+        },
+        {
+          "customer_state": "RR",
+          "payment_value": 10064.62
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "id": "methods",
+    "title": "Payment methods",
+    "question": "How many payments used each payment method?",
+    "generated_sql": "SELECT payment_type, count(*) AS payments\nFROM order_payments GROUP BY payment_type ORDER BY payments DESC",
+    "answer": "credit_card ranks first with 76,795 payments.",
+    "query_result": {
+      "columns": [
+        "payment_type",
+        "payments"
+      ],
+      "rows": [
+        {
+          "payment_type": "credit_card",
+          "payments": 76795
+        },
+        {
+          "payment_type": "boleto",
+          "payments": 19784
+        },
+        {
+          "payment_type": "voucher",
+          "payments": 5775
+        },
+        {
+          "payment_type": "debit_card",
+          "payments": 1529
+        },
+        {
+          "payment_type": "not_defined",
+          "payments": 3
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "id": "categories",
+    "title": "Product category performance",
+    "question": "Which ten product categories sold the most items?",
+    "generated_sql": "SELECT product_category_name, count(*) AS items_sold\nFROM order_items JOIN products USING (product_id) WHERE product_category_name IS NOT NULL\nGROUP BY product_category_name ORDER BY items_sold DESC, product_category_name LIMIT 10",
+    "answer": "cama_mesa_banho ranks first with 11,115 items sold.",
+    "query_result": {
+      "columns": [
+        "product_category_name",
+        "items_sold"
+      ],
+      "rows": [
+        {
+          "product_category_name": "cama_mesa_banho",
+          "items_sold": 11115
+        },
+        {
+          "product_category_name": "beleza_saude",
+          "items_sold": 9670
+        },
+        {
+          "product_category_name": "esporte_lazer",
+          "items_sold": 8641
+        },
+        {
+          "product_category_name": "moveis_decoracao",
+          "items_sold": 8334
+        },
+        {
+          "product_category_name": "informatica_acessorios",
+          "items_sold": 7827
+        },
+        {
+          "product_category_name": "utilidades_domesticas",
+          "items_sold": 6964
+        },
+        {
+          "product_category_name": "relogios_presentes",
+          "items_sold": 5991
+        },
+        {
+          "product_category_name": "telefonia",
+          "items_sold": 4545
+        },
+        {
+          "product_category_name": "ferramentas_jardim",
+          "items_sold": 4347
+        },
+        {
+          "product_category_name": "automotivo",
+          "items_sold": 4235
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "id": "orders",
+    "title": "Total order count",
+    "question": "How many orders are in the Olist dataset?",
+    "generated_sql": "SELECT count(*) AS orders FROM orders",
+    "answer": "The dataset contains 99,441 orders across all order statuses.",
+    "query_result": {
+      "columns": [
+        "orders"
+      ],
+      "rows": [
+        {
+          "orders": 99441
+        }
+      ],
+      "truncated": false
+    }
+  }
+]
