@@ -28,6 +28,10 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     beat_schedule={
+        "cleanup-expired-guests": {
+            "task": "guests.cleanup",
+            "schedule": float(settings.guest_cleanup_seconds),
+        },
         "recover-analyses-every-minute": {
             "task": "analyses.recover",
             "schedule": 60.0,

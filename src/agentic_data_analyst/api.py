@@ -101,7 +101,7 @@ async def unavailable(request, exc):
 @app.get("/health/ready", response_model=HealthResponse, tags=["Health"])
 def ready():
     with SessionLocal() as session:
-        session.execute(select(User.id, User.password_hash).limit(0))
+        session.execute(select(User.id, User.password_hash, User.guest_expires_at).limit(0))
         session.execute(select(Analysis.user_id, Analysis.last_recovery_at).limit(0))
     redis_client.ping()
     return HealthResponse(status="ready")

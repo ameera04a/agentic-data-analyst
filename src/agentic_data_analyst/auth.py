@@ -1,11 +1,11 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 from sqlalchemy import select
@@ -14,7 +14,11 @@ from sqlalchemy.dialects.postgresql import insert
 from agentic_data_analyst.config import settings
 from agentic_data_analyst.db import SessionLocal
 from agentic_data_analyst.models import User
-from agentic_data_analyst.rate_limit import limit_auth
+from agentic_data_analyst.rate_limit import (
+    guest_remaining,
+    limit_auth,
+    limit_guest_session,
+)
 
 router = APIRouter(tags=["Users"])
 hasher = PasswordHasher()
@@ -44,6 +48,16 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+class GuestInfo(BaseModel):
+    id: UUID
+    account_type: Literal["guest"] = "guest"
+    guest_expires_at: datetime
+
+
+class GuestProfile(GuestInfo):
+    remaining: int
+
+
 def signing_key() -> str:
     if settings.jwt_secret is None:
         raise RuntimeError("Configure JWT_SECRET before starting the API.")
@@ -58,7 +72,7 @@ def unauthorized():
 
 def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> UserInfo:
+) -> UserInfo | GuestInfo:
     if credentials is None:
         raise unauthorized()
     try:
@@ -75,10 +89,39 @@ def current_user(
         user = session.get(User, subject)
         if user is None:
             raise unauthorized()
+        if user.guest_expires_at is not None:
+            if claims.get("kind") != "guest" or user.guest_expires_at <= datetime.now(
+                UTC
+            ):
+                raise unauthorized()
+            return GuestInfo(id=user.id, guest_expires_at=user.guest_expires_at)
+        if claims.get("kind") == "guest":
+            raise unauthorized()
         return UserInfo.model_validate(user)
 
 
-Authenticated = Annotated[UserInfo, Depends(current_user)]
+Authenticated = Annotated[UserInfo | GuestInfo, Depends(current_user)]
+
+
+@router.post("/auth/guest", response_model=Token, status_code=201)
+def create_guest(request: Request):
+    if not settings.guest_enabled:
+        raise HTTPException(
+            403, "Live guest access is disabled. Explore the public demo."
+        )
+    limit_guest_session(request.client.host if request.client else "unknown")
+    expires = datetime.now(UTC) + timedelta(minutes=settings.guest_token_minutes)
+    with SessionLocal.begin() as session:
+        user = User(guest_expires_at=expires)
+        session.add(user)
+        session.flush()
+        return Token(
+            access_token=jwt.encode(
+                {"sub": str(user.id), "exp": expires, "kind": "guest"},
+                signing_key(),
+                algorithm="HS256",
+            )
+        )
 
 
 @router.post(
@@ -124,6 +167,8 @@ def login(payload: Credentials):
     )
 
 
-@router.get("/users/me", response_model=UserInfo)
+@router.get("/users/me", response_model=UserInfo | GuestProfile)
 def me(user: Authenticated):
+    if isinstance(user, GuestInfo):
+        return GuestProfile(**user.model_dump(), remaining=guest_remaining(user.id))
     return user

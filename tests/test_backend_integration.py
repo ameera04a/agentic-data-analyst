@@ -306,10 +306,37 @@ def test_upgrade_with_existing_history_and_reader(client):
             )
             conn.execute(text(f"GRANT USAGE ON SCHEMA app TO {role}"))
             conn.execute(text(f"GRANT SELECT ON app.analyses TO {role}"))
+        upgrade("b734e09c1601")
+        original_owner = uuid4()
+        with scratch.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO app.users (id, email, password_hash) VALUES (:id, 'existing@example.org', 'original-hash')"
+                ),
+                {"id": original_owner},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO app.analyses (id,user_id,question,title) VALUES (:id,:owner,'owned','owned')"
+                ),
+                {"id": uuid4(), "owner": original_owner},
+            )
         upgrade("head")
         with scratch.connect() as conn:
             assert conn.execute(
-                text("SELECT user_id,question FROM app.analyses")
+                text(
+                    "SELECT email,password_hash,guest_expires_at FROM app.users WHERE id=:id"
+                ),
+                {"id": original_owner},
+            ).one() == ("existing@example.org", "original-hash", None)
+            assert (
+                conn.scalar(
+                    text("SELECT user_id FROM app.analyses WHERE question='owned'")
+                )
+                == original_owner
+            )
+            assert conn.execute(
+                text("SELECT user_id,question FROM app.analyses WHERE question='old'")
             ).one() == (None, "old")
             for table in ("users", "analyses"):
                 assert not conn.scalar(
@@ -344,3 +371,164 @@ def test_broker_delivery(client, account, publisher, monkeypatch):
             time.sleep(0.1)
         assert detail["answer"] == "Three"
         analyst.ask.assert_called_once_with("Count orders")
+
+
+@pytest.fixture
+def guests(client, monkeypatch):
+    from agentic_data_analyst.rate_limit import redis_client
+
+    monkeypatch.setattr(settings, "guest_enabled", True)
+    redis_client.delete("guest:budget")  # fixture client asserts dedicated test Redis
+    ids = []
+
+    def create():
+        response = client.post("/auth/guest")
+        assert response.status_code == 201
+        headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+        profile = client.get("/users/me", headers=headers).json()
+        assert (
+            profile["account_type"] == "guest"
+            and profile["remaining"] == settings.guest_daily_limit
+        )
+        ids.append(UUID(profile["id"]))
+        return ids[-1], headers
+
+    yield create
+    with SessionLocal.begin() as session:
+        session.execute(delete(Analysis).where(Analysis.user_id.in_(ids)))
+        session.execute(delete(User).where(User.id.in_(ids)))
+    redis_client.delete("guest:budget")
+
+
+def test_guest_ownership_expiry_cleanup(client, guests, account, monkeypatch):
+    owner, headers = guests()
+    _, other = guests()
+    reg, registered = account()
+    registered_job = submit(client, registered)
+    job = submit(client, headers)
+    for actor, target in [(other, job), (registered, job), (headers, registered_job)]:
+        for method in ("get", "patch", "delete"):
+            assert (
+                client.request(
+                    method,
+                    "/analyses/" + target,
+                    headers=actor,
+                    json={"title": "Change"},
+                ).status_code
+                == 404
+            )
+    with SessionLocal.begin() as session:
+        user = session.get(User, owner)
+        assert user.email is None and user.password_hash is None
+        user.guest_expires_at = datetime.now(UTC) - timedelta(seconds=2)
+    assert client.get("/analyses", headers=headers).status_code == 401
+    recovery_tasks.cleanup_guests.run()
+    with SessionLocal() as session:
+        assert session.get(Analysis, UUID(job))
+    fake = Mock()
+    fake.ask.return_value = AnalysisResult(
+        "Three", "SELECT 3", True, 0, {"rows": [{"count": 3}]}
+    )
+    monkeypatch.setattr(analysis_tasks, "get_worker_analyst", lambda: fake)
+    analysis_tasks.execute_analysis.run(job)
+    recovery_tasks.cleanup_guests.run()
+    with SessionLocal() as session:
+        assert (
+            session.get(User, owner) is None
+            and session.get(Analysis, UUID(job)) is None
+        )
+        assert session.get(User, UUID(reg["id"])) and session.get(
+            Analysis, UUID(registered_job)
+        )
+
+
+@pytest.mark.parametrize(
+    "scope", ["identity", "network", "budget", "outstanding", "capacity"]
+)
+def test_concurrent_guest_limits(client, guests, monkeypatch, scope):
+    if scope in ("identity", "network", "budget"):
+        monkeypatch.setattr(
+            settings,
+            {
+                "identity": "guest_daily_limit",
+                "network": "guest_submissions_per_ip",
+                "budget": "guest_global_budget",
+            }[scope],
+            1,
+        )
+    if scope == "capacity":
+        monkeypatch.setattr(settings, "global_job_limit", 1)
+    owner = guests()[1]
+    other = owner if scope in ("identity", "outstanding") else guests()[1]
+    start = Barrier(4)
+
+    def post(headers):
+        start.wait(timeout=10)
+        return client.post(
+            "/analyses", headers=headers, json={"question": "How many orders?"}
+        )
+
+    with ThreadPoolExecutor(4) as pool:
+        actors = (
+            [owner, other, guests()[1], guests()[1]]
+            if scope == "capacity"
+            else [owner, other] * 2
+        )
+        replies = list(pool.map(post, actors))
+    assert (
+        sorted(r.status_code for r in replies)
+        == [202] + [503 if scope == "capacity" else 429] * 3
+    )
+    assert all("Retry-After" in r.headers for r in replies if r.status_code != 202)
+    if scope in ("identity", "network", "budget"):
+        job = next(r.json()["analysis_id"] for r in replies if r.status_code == 202)
+        with SessionLocal.begin() as session:
+            session.get(Analysis, UUID(job)).status = "completed"
+        again = client.post("/analyses", headers=other, json={"question": "More?"})
+        assert again.status_code == 429 and "outstanding" not in again.text.lower()
+
+
+def test_guest_creation_controls(client, guests, monkeypatch):
+    from redis.exceptions import ConnectionError
+
+    from agentic_data_analyst import rate_limit
+
+    monkeypatch.setattr(settings, "guest_sessions_per_ip", 1)
+    _, headers = guests()
+    assert client.post("/auth/guest").status_code == 429
+    monkeypatch.setattr(rate_limit, "reserve", Mock(side_effect=ConnectionError()))
+    assert client.post("/auth/guest").status_code == 503
+    assert (
+        client.post(
+            "/analyses", headers=headers, json={"question": "Count?"}
+        ).status_code
+        == 503
+    )
+    monkeypatch.setattr(settings, "guest_enabled", False)
+    assert client.post("/auth/guest").status_code == 403
+    assert (
+        client.post(
+            "/analyses", headers=headers, json={"question": "Count?"}
+        ).status_code
+        == 403
+    )
+
+
+def test_guest_token_expiry_and_kind(client, guests):
+    import jwt
+
+    owner, headers = guests()
+    secret = settings.jwt_secret.get_secret_value()
+    claims = jwt.decode(
+        headers["Authorization"].split()[1], secret, algorithms=["HS256"]
+    )
+    assert claims["kind"] == "guest" and claims["sub"] == str(owner)
+    assert 0 < claims["exp"] - time.time() <= settings.guest_token_minutes * 60
+    for invalid in ({**claims, "exp": 1}, {**claims, "kind": "registered"}):
+        token = jwt.encode(invalid, secret, algorithm="HS256")
+        assert (
+            client.get(
+                "/users/me", headers={"Authorization": "Bearer " + token}
+            ).status_code
+            == 401
+        )

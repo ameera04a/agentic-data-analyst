@@ -296,12 +296,20 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("email = lower(trim(email))", name="ck_users_normalized_email"),
+        CheckConstraint(
+            "(guest_expires_at IS NULL AND email IS NOT NULL AND password_hash IS NOT NULL) OR "
+            "(guest_expires_at IS NOT NULL AND email IS NULL AND password_hash IS NULL)",
+            name="ck_users_credentials",
+        ),
         {"schema": "app"},
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(String(320), unique=True)
-    password_hash: Mapped[str] = mapped_column(Text)
+    email: Mapped[str | None] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    guest_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class Analysis(Base):

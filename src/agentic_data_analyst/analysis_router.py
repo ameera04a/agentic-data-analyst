@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from agentic_data_analyst.analysis_repository import (
     AnalysisRepository,
@@ -13,7 +13,7 @@ from agentic_data_analyst.api_schemas import (
     AskRequest,
     RenameRequest,
 )
-from agentic_data_analyst.auth import Authenticated
+from agentic_data_analyst.auth import Authenticated, GuestInfo
 from agentic_data_analyst.config import settings
 from agentic_data_analyst.db import SessionLocal
 from agentic_data_analyst.job_service import CapacityExceeded, JobService
@@ -31,15 +31,24 @@ router = APIRouter(
     status_code=202,
 )
 def submit_analysis(
-    payload: AskRequest, user: Authenticated
+    payload: AskRequest, user: Authenticated, request: Request
 ) -> AnalysisSubmissionResponse:
     enforce_rate(f"submit:{user.id}", settings.submission_rate_limit)
     try:
-        job = JobService().submit(payload.question, user.id)
+        peer = request.client.host if request.client else "unknown"
+        job = JobService().submit(
+            payload.question,
+            user.id,
+            guest_peer=peer if isinstance(user, GuestInfo) else None,
+        )
     except CapacityExceeded as exc:
         if exc.global_limit:
-            raise HTTPException(503, "Analysis queue is full.") from None
-        raise HTTPException(429, "Outstanding job limit reached.") from None
+            raise HTTPException(
+                503, "Analysis queue is full.", headers={"Retry-After": "15"}
+            ) from None
+        raise HTTPException(
+            429, "Outstanding job limit reached.", headers={"Retry-After": "5"}
+        ) from None
     return AnalysisSubmissionResponse(analysis_id=job.analysis_id, status=job.status)
 
 

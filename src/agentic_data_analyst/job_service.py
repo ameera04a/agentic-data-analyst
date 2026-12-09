@@ -1,7 +1,9 @@
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from agentic_data_analyst.analysis_repository import (
@@ -15,7 +17,8 @@ from agentic_data_analyst.analysis_tasks import (
 )
 from agentic_data_analyst.config import settings
 from agentic_data_analyst.db import SessionLocal
-from agentic_data_analyst.models import Analysis
+from agentic_data_analyst.models import Analysis, User
+from agentic_data_analyst.rate_limit import charge_guest
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +35,9 @@ class CapacityExceeded(Exception):
 
 
 class JobService:
-    def submit(self, question: str, user_id: UUID) -> JobSubmission:
+    def submit(
+        self, question: str, user_id: UUID, *, guest_peer: str | None = None
+    ) -> JobSubmission:
 
         with SessionLocal.begin() as session:
             repository = AnalysisRepository(session)
@@ -45,10 +50,21 @@ class JobService:
                     func.count(), func.count().filter(Analysis.user_id == user_id)
                 ).where(Analysis.status.in_(("queued", "running")))
             ).one()
-            if owned >= settings.user_job_limit:
+            if owned >= (1 if guest_peer is not None else settings.user_job_limit):
                 raise CapacityExceeded(global_limit=False)
             if total >= settings.global_job_limit:
                 raise CapacityExceeded(global_limit=True)
+            if guest_peer is not None:
+                if not settings.guest_enabled:
+                    raise HTTPException(403, "Live guest access is disabled.")
+                owner = session.get(User, user_id, with_for_update=True)
+                if (
+                    not owner
+                    or not owner.guest_expires_at
+                    or owner.guest_expires_at <= datetime.now(UTC)
+                ):
+                    raise HTTPException(401, "Guest session expired.")
+                charge_guest(user_id, guest_peer)
             analysis = repository.create(question, user_id)
 
             analysis_id = analysis.id

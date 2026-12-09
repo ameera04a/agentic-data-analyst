@@ -13,6 +13,41 @@ from agentic_data_analyst.config import settings
 logger = logging.getLogger(__name__)
 
 
+@celery_app.task(name="guests.cleanup")
+def cleanup_guests() -> int:
+    from sqlalchemy import delete, func, select
+
+    from agentic_data_analyst.db import SessionLocal
+    from agentic_data_analyst.models import Analysis, User
+
+    with SessionLocal.begin() as session:
+        # Share admission's lock so the active-job snapshot follows any pending insert.
+        session.execute(select(func.pg_advisory_xact_lock(73419021)))
+        active = (
+            select(Analysis.id)
+            .where(
+                Analysis.user_id == User.id, Analysis.status.in_(("queued", "running"))
+            )
+            .exists()
+        )
+        expired = select(User.id).where(User.guest_expires_at <= func.now(), ~active)
+        owners = list(
+            session.scalars(
+                expired.order_by(User.guest_expires_at)
+                .limit(settings.guest_cleanup_batch)
+                .with_for_update(skip_locked=True)
+            )
+        )
+        if owners:
+            session.execute(delete(Analysis).where(Analysis.user_id.in_(owners)))
+            session.execute(
+                delete(User).where(
+                    User.id.in_(owners), User.guest_expires_at <= func.now()
+                )
+            )
+        return len(owners)
+
+
 @celery_app.task(name="analyses.recover")
 def recover_analyses() -> None:
 

@@ -14,6 +14,14 @@ class Settings(BaseSettings):
 
     jwt_secret: SecretStr | None = Field(default=None, min_length=32)
     access_token_minutes: PositiveInt = 30
+    guest_enabled: bool = False
+    guest_token_minutes: int = Field(default=30, ge=1, le=1440)
+    guest_daily_limit: int = Field(default=3, ge=1, le=3)
+    guest_sessions_per_ip: PositiveInt = 5
+    guest_submissions_per_ip: PositiveInt = 9
+    guest_global_budget: PositiveInt = 30
+    guest_cleanup_batch: int = Field(default=25, ge=1, le=500)
+    guest_cleanup_seconds: PositiveInt = 600
     rate_window_seconds: PositiveInt = 60
     auth_rate_limit: PositiveInt = 10
     submission_rate_limit: PositiveInt = 10
