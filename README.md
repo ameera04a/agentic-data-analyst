@@ -27,6 +27,10 @@ Example: **Which five customer states have the highest total payment value?**
 
 ![Dataset explorer](docs/screenshots/desktop-dataset.png)
 
+## Diagram guide
+
+**Blue** = user interface · **Teal** = API and security · **Orange** = asynchronous jobs · **Purple** = AI and retrieval · **Sky blue** = data · **Slate** = operations · **Amber** = decisions · **Green** = success · **Red** = failure or recovery. The lifecycle diagram uses numbered phases to show the order of events.
+
 ## System architecture
 
 The Azure VM hosts Nginx and five Compose services. React is served as static assets; the browser executes the application. The LLM provider is external. The database areas shown below are logical boundaries within one PostgreSQL instance.
@@ -70,12 +74,26 @@ flowchart TB
     H <--> L
     U --> N
     G -->|Exact commit CI status| CD
-    CD --> D
+    CD --> A
+    CD --> W
+    CD --> T
     CD --> F
     CD --> BK
     C --> BK
     C --> A
     C --> W
+    classDef ui fill:#DBEAFE,stroke:#1D4ED8,color:#172554,stroke-width:2px;
+    class B,F ui;
+    classDef api fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    class N,A api;
+    classDef queue fill:#FFEDD5,stroke:#C2410C,color:#7C2D12,stroke-width:2px;
+    class R,W,T queue;
+    classDef ai fill:#EDE9FE,stroke:#7C3AED,color:#3B0764,stroke-width:2px;
+    class H,L ai;
+    classDef data fill:#E0F2FE,stroke:#0369A1,color:#0C4A6E,stroke-width:2px;
+    class AP,S,O data;
+    classDef ops fill:#E2E8F0,stroke:#475569,color:#1E293B,stroke-width:2px;
+    class G,U,C,CD,BK ops;
 ```
 
 ## End-to-end analysis lifecycle
@@ -92,17 +110,25 @@ sequenceDiagram
     participant R as Redis
     participant W as Celery worker
     participant AI as LangGraph
+    rect rgb(219, 234, 254)
+    Note over User,API: 1. Submit and authorize
     User->>UI: Submit business question
     UI->>N: POST /api/analyses + bearer token
     N->>API: Proxy request
     API->>DB: Resolve identity and ownership
     API->>R: Check rate limits and guest quotas
+    end
+    rect rgb(255, 237, 213)
+    Note over API,W: 2. Persist and queue
     API->>DB: Lock admission, check capacity, commit queued job
     API->>R: Attempt to publish analysis UUID
     API-->>N: 202 + analysis ID
     N-->>UI: Queued response
     R->>W: Deliver task
     W->>DB: Conditionally claim queued job as running
+    end
+    rect rgb(237, 233, 254)
+    Note over UI,AI: 3. Analyze and poll
     W->>AI: Analyze question
     loop While analysis is active
       UI->>N: GET /api/analyses/{id}
@@ -112,6 +138,9 @@ sequenceDiagram
       N-->>UI: Queued or running
     end
     AI-->>W: SQL, result, answer or error
+    end
+    rect rgb(220, 252, 231)
+    Note over UI,DB: 4. Save and display results
     W->>DB: Persist completed or failed state
     UI->>N: Poll analysis detail
     N->>API: Forward poll
@@ -119,6 +148,7 @@ sequenceDiagram
     API-->>N: Terminal result
     N-->>UI: Answer, SQL and tabular data
     UI-->>User: Render report and suitable chart
+    end
 ```
 
 The selected active analysis polls every 1.5 seconds; active history refreshes every three seconds. Conditional state transitions prevent duplicate task deliveries from claiming the same job twice. Beat schedules recovery of abandoned or unpublished jobs and guest cleanup.
@@ -129,21 +159,33 @@ The production path is a controlled four-node LangGraph state machine. Schema di
 
 ```mermaid
 flowchart TD
-    Q([Natural-language question]) --> D[discover_schema]
+    Q([Natural-language question]) --> D[1. Discover schema]
     D --> S[Search and rerank schema documents]
     S --> T[Fetch verified table details and deduplicate]
-    T --> G[generate_sql: question + schema + previous error]
-    G --> E[execute_sql]
+    T --> G[2. Generate SQL: question + schema + previous error]
+    G --> E[3. Execute SQL]
     E --> V{SQL AST validation passes?}
     V -->|Yes| X[Restricted PostgreSQL read-only execution]
     V -->|No| F[Record error and increment retry counter]
     X -->|Error| F
     F --> C{Retry counter below 2?}
     C -->|Yes| G
-    C -->|No| A[answer_question: failure message]
-    X -->|Success| B[answer_question: LLM synthesis from rows]
+    C -->|No| A[4. Answer: failure message]
+    X -->|Success| B[4. Answer: LLM synthesis from rows]
     A --> Z([Return analysis result])
     B --> Z
+    classDef ui fill:#DBEAFE,stroke:#1D4ED8,color:#172554,stroke-width:2px;
+    class Q,Z ui;
+    classDef ai fill:#EDE9FE,stroke:#7C3AED,color:#3B0764,stroke-width:2px;
+    class D,S,T,G,B ai;
+    classDef api fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    class E api;
+    classDef decision fill:#FEF3C7,stroke:#B45309,color:#78350F,stroke-width:2px;
+    class V,C decision;
+    classDef data fill:#E0F2FE,stroke:#0369A1,color:#0C4A6E,stroke-width:2px;
+    class X data;
+    classDef err fill:#FEE2E2,stroke:#B91C1C,color:#7F1D1D,stroke-width:2px;
+    class F,A err;
 ```
 
 The graph permits at most two failed SQL attempts (initial attempt plus one correction). SQL generation and answer synthesis use the configured Groq model, defaulting to `openai/gpt-oss-120b`. SQL execution is limited to 100 returned rows with a five-second statement timeout; truncated results are identified.
@@ -153,7 +195,7 @@ The graph permits at most two failed SQL attempts (initial attempt plus one corr
 Retrieval operates on database schema documents, not arbitrary user documents or raw business rows.
 
 ```mermaid
-flowchart LR
+flowchart TD
     Q[Question] --> E[BGE embedding: 384 dimensions]
     Q --> K[Lexical query]
     E --> D[pgvector dense similarity]
@@ -164,6 +206,14 @@ flowchart LR
     C --> T[Up to five schema candidates]
     T --> V[Verified table metadata]
     V --> P[SQL generation context]
+    classDef ui fill:#DBEAFE,stroke:#1D4ED8,color:#172554,stroke-width:2px;
+    class Q ui;
+    classDef ai fill:#EDE9FE,stroke:#7C3AED,color:#3B0764,stroke-width:2px;
+    class E,K,C,R ai;
+    classDef data fill:#E0F2FE,stroke:#0369A1,color:#0C4A6E,stroke-width:2px;
+    class D,L,T,V data;
+    classDef ok fill:#DCFCE7,stroke:#15803D,color:#14532D,stroke-width:2px;
+    class P ok;
 ```
 
 - Embeddings: `BAAI/bge-small-en-v1.5`, normalized, ONNX CPU execution.
@@ -203,7 +253,7 @@ Run evaluations against a configured development dataset and provider; live SQL 
 ## Delivery and operations
 
 ```mermaid
-flowchart LR
+flowchart TD
     P[Push to GitHub] --> CI[Backend, frontend and connected tests]
     CI --> A{Exact commit passed?}
     A -->|No| STOP[Stop release]
@@ -215,6 +265,16 @@ flowchart LR
     D --> H{Readiness checks pass?}
     H -->|Yes| S[Record deployed commit]
     H -->|No| R[Inspect and approve compatible rollback]
+    classDef ui fill:#DBEAFE,stroke:#1D4ED8,color:#172554,stroke-width:2px;
+    class P,M ui;
+    classDef ops fill:#E2E8F0,stroke:#475569,color:#1E293B,stroke-width:2px;
+    class CI,B,I,F,D ops;
+    classDef decision fill:#FEF3C7,stroke:#B45309,color:#78350F,stroke-width:2px;
+    class A,H decision;
+    classDef err fill:#FEE2E2,stroke:#B91C1C,color:#7F1D1D,stroke-width:2px;
+    class STOP,R err;
+    classDef ok fill:#DCFCE7,stroke:#15803D,color:#14532D,stroke-width:2px;
+    class S ok;
 ```
 
 GitHub Actions runs backend regression and integration tests, migration checks, ShellCheck, frontend lint/type checks, unit tests, production builds and Playwright desktop/mobile smoke tests. Connected browser tests use isolated services and fake inference. Production delivery is manually triggered, not automatic deployment on every push.
