@@ -124,6 +124,11 @@ printf "PREVIOUS_COMMIT='%s'\nPREVIOUS_IMAGE_ID='%s'\nTARGET_COMMIT='%s'\n" "$pr
 log "Creating pre-deployment PostgreSQL backup"
 DEPLOY_BACKUP_RETENTION_DAYS=30 bash "$ROOT/deploy/backup.sh" --once
 log "Building backend image with BuildKit cache"; DOCKER_BUILDKIT=1 docker compose -f "$COMPOSE_FILE" build api
+log "Checking application import inside the new Docker image"
+
+docker compose -f "$COMPOSE_FILE" run --rm --no-deps api \
+    python -c 'from agentic_data_analyst.api import app; print("API import successful")'
+
 log "Building frontend"; (cd frontend && npm ci --no-audit --no-fund && npm run build)
 [[ -s frontend/dist/index.html ]] || die "frontend build produced no index.html"
 stage="${FRONTEND_ROOT}.deploy-$release"; [[ ! -e "$stage" ]] || die "frontend staging directory already exists: $stage"; mkdir -p "$stage"; cp -a frontend/dist/. "$stage/"
