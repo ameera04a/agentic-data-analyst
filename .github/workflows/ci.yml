@@ -29,12 +29,10 @@ jobs:
 
       - name: Validate delivery shell scripts
         run: |
-          bash -n deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
-          if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
-          else
-            echo "ShellCheck is not installed on this runner; Bash syntax validation passed."
-          fi
+          bash -n deploy/deploy.sh
+          bash -n deploy/backup.sh
+          bash -n deploy/monitor.sh
+          shellcheck deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6

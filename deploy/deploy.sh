@@ -24,9 +24,18 @@ chmod 700 "$BACKUP_ROOT" "$BACKUP_ROOT/releases" "$BACKUP_ROOT/database"
 exec 9>"${DEPLOY_LOCK_FILE:-$BACKUP_ROOT/.deploy.lock}"
 flock -n 9 || die "another deployment holds the lock"
 free_kb="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
-[[ "$free_kb" =~ ^[0-9]+$ ]] && (( free_kb >= MIN_FREE_KB )) || die "insufficient or unknown free disk space (${free_kb:-unknown} KiB; need $MIN_FREE_KB KiB)"
-git diff --quiet && git diff --cached --quiet || die "tracked changes exist; commit or stash before deployment"
-git ls-files --error-unmatch .env >/dev/null 2>&1 && die ".env is tracked by Git; refusing to risk overwriting production configuration"
+if [[ ! "$free_kb" =~ ^[0-9]+$ ]]; then
+  die "could not determine free disk space (${free_kb:-unknown})"
+fi
+if [[ ! "$MIN_FREE_KB" =~ ^[0-9]+$ ]] || (( free_kb < MIN_FREE_KB )); then
+  die "insufficient free disk space (${free_kb} KiB available; need ${MIN_FREE_KB} KiB)"
+fi
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  die "tracked changes exist; commit or stash before deployment"
+fi
+if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  die ".env is tracked by Git; refusing to risk overwriting production configuration"
+fi
 [[ -z "$(git ls-files --others --exclude-standard)" ]] || log "Untracked files found; fetch/reset will leave them untouched."
 if [[ "$MODE" == --preflight ]]; then docker compose -f "$COMPOSE_FILE" config -q; log "Preflight passed; no services or database changed."; exit 0; fi
 
@@ -43,8 +52,7 @@ if [[ "$MODE" == --rollback ]]; then
   docker image inspect "$PREVIOUS_IMAGE_ID" >/dev/null || die "previous image unavailable"
   docker tag "$PREVIOUS_IMAGE_ID" agentic-data-analyst-prod:local
   docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps api worker beat
-  failed_front="$FRONTEND_ROOT.rollback-failed"
-  [[ ! -d "$FRONTEND_ROOT" ]] || mv "$FRONTEND_ROOT" "$failed_front"
+  [[ ! -d "$FRONTEND_ROOT" ]] || mv "$FRONTEND_ROOT" "$FRONTEND_ROOT.rollback-failed"
   cp -a "$BACKUP_ROOT/releases/$release/frontend" "$FRONTEND_ROOT"
   retry() { local i; for ((i=1;i<=12;i++)); do if curl --fail --silent --connect-timeout 5 --max-time 10 http://127.0.0.1:8000/health/ready >/dev/null && docker compose -f "$COMPOSE_FILE" exec -T worker celery -A agentic_data_analyst.celery_app:celery_app inspect ping --timeout=5 2>/dev/null | grep -q pong && curl --fail --silent --connect-timeout 5 --max-time 10 "$PUBLIC_URL/api/health/ready" >/dev/null; then return 0; fi; sleep 5; done; return 1; }
   retry || die "rollback applied but readiness did not recover; inspect services manually"

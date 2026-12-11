@@ -111,13 +111,16 @@ Example cron entries (create log directory first):
 
 ## Windows PowerShell workflow
 
-From the project root on Windows, run the shell checks in WSL (with Python and pytest available there), then review and stage only the delivery files. Native Windows pytest skips these Unix shell tests. Do not stage `.env`, database data, or unrelated workspace edits:
+From the project root on Windows, run the shell checks in WSL (install ShellCheck there if it is not present), then review and stage only the delivery files. Native Windows cannot run these Unix shell checks. Do not stage `.env`, database data, or unrelated workspace edits:
 
 ```powershell
-wsl bash -n /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/deploy.sh /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/backup.sh /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/monitor.sh
+wsl bash -n /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/deploy.sh
+wsl bash -n /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/backup.sh
+wsl bash -n /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/monitor.sh
+wsl shellcheck /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/deploy.sh /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/backup.sh /mnt/c/Users/ameer/projects/agentic-data-analyst/deploy/monitor.sh
 wsl bash -lc 'cd /mnt/c/Users/ameer/projects/agentic-data-analyst && python3 -m unittest discover -s tests -p test_deploy_scripts.py -v'
 git status --short
-git add .github/workflows/ci.yml deploy/deploy.sh deploy/backup.sh deploy/monitor.sh deploy/OPERATIONS.md tests/test_deploy_scripts.py
+git add .gitattributes .github/workflows/ci.yml deploy/deploy.sh deploy/backup.sh deploy/monitor.sh deploy/OPERATIONS.md tests/test_deploy_scripts.py
 git diff --cached --check
 git commit -m "Add manual production delivery and operations tooling"
 git push origin main
@@ -135,10 +138,12 @@ The `git pull` step is appropriate only if the VM checkout has no tracked local 
 
 ## Local validation
 
-On Linux or WSL with Bash 4+ and pytest available, run:
+On Linux or WSL with Bash 4+ and ShellCheck installed, run:
 
 ```bash
-bash -n deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
+bash -n deploy/deploy.sh
+bash -n deploy/backup.sh
+bash -n deploy/monitor.sh
 shellcheck deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
 python -m unittest discover -s tests -p test_deploy_scripts.py -v
 ```
