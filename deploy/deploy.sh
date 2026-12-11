@@ -15,7 +15,7 @@ die() { log "ERROR: $*" >&2; exit 1; }
 on_error() { local rc=$?; log "ERROR: stopped at line ${BASH_LINENO[0]} (exit $rc); volumes were not removed." >&2; exit "$rc"; }
 trap on_error ERR
 case "$MODE" in --preflight|--deploy) ;; --rollback) [[ "${2:-}" == --schema-compatible ]] || die "rollback requires --schema-compatible after schema review" ;; -h|--help) echo "Usage: deploy.sh [--preflight|--deploy|--rollback --schema-compatible RELEASE]"; exit 0 ;; *) die "unknown mode: $MODE" ;; esac
-for cmd in git docker curl jq df flock sha256sum npm node pg_restore; do command -v "$cmd" >/dev/null || die "required command missing: $cmd"; done
+for cmd in git docker curl jq df flock sha256sum npm node; do command -v "$cmd" >/dev/null || die "required command missing: $cmd"; done
 docker compose version >/dev/null 2>&1 || die "Docker Compose plugin required"
 [[ -f "$COMPOSE_FILE" && -f .env && -f frontend/.env.production && -f deploy/nginx/agentic-public.conf ]] || die "required production configuration missing"
 [[ -d frontend && -d deploy ]] || die "repository layout incomplete"
@@ -80,7 +80,8 @@ mkdir -p "$release_dir"; chmod 700 "$release_dir"
 previous_image_id=""
 if docker image inspect agentic-data-analyst-prod:local >/dev/null 2>&1; then previous_image_id="$(docker image inspect --format '{{.Id}}' agentic-data-analyst-prod:local)"; docker image tag "$previous_image_id" "agentic-data-analyst-prod:rollback-$release"; fi
 printf "PREVIOUS_COMMIT='%s'\nPREVIOUS_IMAGE_ID='%s'\nTARGET_COMMIT='%s'\n" "$previous_commit" "$previous_image_id" "$target" >"$release_dir/metadata"; chmod 600 "$release_dir/metadata"
-log "Creating pre-deployment PostgreSQL backup"; DEPLOY_BACKUP_RETENTION_DAYS=30 "$ROOT/deploy/backup.sh" --once
+log "Creating pre-deployment PostgreSQL backup"
+DEPLOY_BACKUP_RETENTION_DAYS=30 bash "$ROOT/deploy/backup.sh" --once
 log "Building backend image with BuildKit cache"; DOCKER_BUILDKIT=1 docker compose -f "$COMPOSE_FILE" build api
 log "Building frontend"; (cd frontend && npm ci --no-audit --no-fund && npm run build)
 [[ -s frontend/dist/index.html ]] || die "frontend build produced no index.html"

@@ -74,21 +74,50 @@ class DeployScriptTests(unittest.TestCase):
         self.assertIn("tracked changes exist", result.stderr)
 
     def test_backup_removes_archive_when_validation_fails(self) -> None:
-        (self.repo / "deploy/backup.sh").write_text((ROOT / "deploy/backup.sh").read_text())
-        (self.fakebin / "docker").write_text('#!/bin/sh\nif [ "$1 $2" = "compose version" ]; then exit 0; fi\nprintf "not a valid archive"\n')
-        result = self.run_script("backup.sh", "--once", RESTORE_EXIT="1")
+        (self.repo / "deploy/backup.sh").write_text(
+            (ROOT / "deploy/backup.sh").read_text()
+        )
+        (self.fakebin / "docker").write_text(
+            '#!/bin/sh\n'
+            'case "$*" in\n'
+            '  *pg_restore*) exit "${RESTORE_EXIT:-0}" ;;\n'
+            '  *pg_dump*) printf "mock archive" ;;\n'
+            'esac\n'
+            'exit 0\n'
+        )
+        result = self.run_script(
+            "backup.sh", "--once", RESTORE_EXIT="1"
+        )
         self.assertNotEqual(result.returncode, 0)
         backup_dir = self.repo / "outside/db"
-        self.assertEqual(list(backup_dir.glob("database-*.dump")), [])
-        self.assertEqual(list(backup_dir.glob("*.partial")), [])
+        self.assertEqual(
+            list(backup_dir.glob("database-*.dump")), []
+        )
+        self.assertEqual(
+            list(backup_dir.glob("*.partial")), []
+        )
 
     def test_backup_keeps_valid_archive(self) -> None:
-        (self.repo / "deploy/backup.sh").write_text((ROOT / "deploy/backup.sh").read_text())
-        (self.fakebin / "docker").write_text('#!/bin/sh\nif [ "$1 $2" = "compose version" ]; then exit 0; fi\nprintf "mock archive"\n')
+        (self.repo / "deploy/backup.sh").write_text(
+            (ROOT / "deploy/backup.sh").read_text()
+        )
+        (self.fakebin / "docker").write_text(
+            '#!/bin/sh\n'
+            'case "$*" in\n'
+            '  *pg_restore*) exit "${RESTORE_EXIT:-0}" ;;\n'
+            '  *pg_dump*) printf "mock archive" ;;\n'
+            'esac\n'
+            'exit 0\n'
+        )
         result = self.run_script("backup.sh", "--once")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(list((self.repo / "outside/db").glob("database-*.dump"))), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(
+            len(
+                list(
+                    (self.repo / "outside/db").glob(
+                        "database-*.dump"
+                    )
+                )
+            ),
+            1,
+        )
