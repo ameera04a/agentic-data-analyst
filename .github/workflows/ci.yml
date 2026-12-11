@@ -27,6 +27,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate delivery shell scripts
+        run: |
+          bash -n deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck deploy/deploy.sh deploy/backup.sh deploy/monitor.sh
+          else
+            echo "ShellCheck is not installed on this runner; Bash syntax validation passed."
+          fi
+
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
