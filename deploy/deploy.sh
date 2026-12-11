@@ -94,7 +94,11 @@ log "Fetching origin/main"; git fetch --prune origin main
 target="$(git rev-parse origin/main)"
 runs="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/$repo/actions/runs?head_sha=$target&branch=main&per_page=100")" || die "GitHub CI status unavailable; refusing deployment"
 jq -e --arg sha "$target" '[.workflow_runs[] | select(.head_sha == $sha and .path == ".github/workflows/ci.yml" and .event != "pull_request")] | sort_by(.created_at, .run_attempt) | last | (.status == "completed" and .conclusion == "success")' >/dev/null <<<"$runs" || die "latest CI run for exact target commit $target is missing or unsuccessful"
-log "CI passed for $target; checking out release"; git reset --hard "$target"
+log "CI passed for $target; checking out release"
+(
+    umask 022
+    git reset --hard "$target"
+)
 docker compose -f "$COMPOSE_FILE" config -q
 release="$(date -u +'%Y%m%dT%H%M%SZ')-$target"; release_dir="$BACKUP_ROOT/releases/$release"
 [[ ! -e "$release_dir" ]] || die "release artifact directory already exists: $release"

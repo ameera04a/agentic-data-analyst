@@ -27,6 +27,8 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
 # Copy application source.
 COPY . .
 
+RUN chmod -R a+rX /app/src
+
 # Install the application itself.
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --locked --no-dev
