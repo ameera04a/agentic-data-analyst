@@ -5,7 +5,7 @@ umask 077
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "ERROR: run inside the repository" >&2; exit 1; }
 cd "$ROOT"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
-FRONTEND_ROOT="${FRONTEND_ROOT:-/var/www/agentic-analyst}"
+FRONTEND_ROOT="${FRONTEND_ROOT:-/var/www/analyst-releases/current}"
 BACKUP_ROOT="${BACKUP_ROOT:-$HOME/deployment-backups}"
 MIN_FREE_KB="${MIN_FREE_KB:-2097152}"
 PUBLIC_URL="${PUBLIC_URL:-https://agentic-data-analyst.centralindia.cloudapp.azure.com}"
@@ -86,6 +86,10 @@ log "Building backend image with BuildKit cache"; DOCKER_BUILDKIT=1 docker compo
 log "Building frontend"; (cd frontend && npm ci --no-audit --no-fund && npm run build)
 [[ -s frontend/dist/index.html ]] || die "frontend build produced no index.html"
 stage="${FRONTEND_ROOT}.deploy-$release"; [[ ! -e "$stage" ]] || die "frontend staging directory already exists: $stage"; mkdir -p "$stage"; cp -a frontend/dist/. "$stage/"
+log "Setting public frontend file permissions"
+find "$stage" -type d -exec chmod 755 {} +
+find "$stage" -type f -exec chmod 644 {} +
+
 log "Applying forward database migrations without stopping the running API"
 if ! docker compose -f "$COMPOSE_FILE" run --rm --no-deps api alembic upgrade head; then die "migration failed; rollout stopped. Inspect schema and migration state manually; no automatic downgrade is attempted."; fi
 log "Switching frontend; recreating api, worker, beat only"

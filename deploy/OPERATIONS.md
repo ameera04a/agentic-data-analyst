@@ -8,7 +8,7 @@
 
 ## Architecture and decisions
 
-The Ubuntu host runs Docker Compose for PostgreSQL/pgvector, Redis, API, Celery worker, and beat. Nginx is host installed, serves `/var/www/agentic-analyst`, proxies `/api/` to loopback port 8000, and terminates HTTPS. Deploy builds the CPU-only locked Python image with Docker BuildKit cache and builds the frontend with Node/npm before changing running services. It runs forward Alembic migrations, then recreates only API, worker, and beat. It never invokes `down`, `down -v`, or changes named volumes. PostgreSQL backup files and release artifacts live outside the checkout under `~/deployment-backups/` with private permissions.
+The Ubuntu host runs Docker Compose for PostgreSQL/pgvector, Redis, API, Celery worker, and beat. Nginx is host installed, serves `/var/www/analyst-releases/current`, proxies `/api/` to loopback port 8000, and terminates HTTPS. Deploy builds the CPU-only locked Python image with Docker BuildKit cache and builds the frontend with Node/npm before changing running services. It runs forward Alembic migrations, then recreates only API, worker, and beat. It never invokes `down`, `down -v`, or changes named volumes. PostgreSQL backup files and release artifacts live outside the checkout under `~/deployment-backups/` with private permissions.
 
 The deploy lock uses `flock`; tracked worktree changes stop deployment before any reset. Successful CI is required for the exact fetched commit. The GitHub API must be reachable and return a successful run for `.github/workflows/ci.yml`; API errors and missing runs fail closed. The API endpoint checked publicly is `/api/health/ready` (Nginx strips `/api/` before proxying).
 
