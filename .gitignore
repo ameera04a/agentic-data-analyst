@@ -224,3 +224,7 @@ data/raw/
 # IDE
 .vscode/
 .env.worker
+# Private keys and local credentials
+*.pem
+*.key
+Microsoft/
