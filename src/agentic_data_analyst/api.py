@@ -98,7 +98,12 @@ async def unavailable(request, exc):
     return JSONResponse({"detail": "Backend service unavailable."}, status_code=503)
 
 
-@app.get("/health/ready", response_model=HealthResponse, tags=["Health"])
+@app.api_route(
+    "/health/ready",
+    methods=["GET", "HEAD"],
+    response_model=HealthResponse,
+    tags=["Health"],
+)
 def ready():
     with SessionLocal() as session:
         session.execute(select(User.id, User.password_hash, User.guest_expires_at).limit(0))
