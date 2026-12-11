@@ -1,0 +1,177 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Start test database and Redis
+        run: |
+          docker compose -f docker-compose.test.yml up -d --wait
+
+      - name: Run migrations and backend tests
+        run: uv run python scripts/test_backend.py
+
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.test.yml logs
+
+      - name: Clean up test services
+        if: always()
+        run: |
+          docker compose -f docker-compose.test.yml down -v
+
+  frontend:
+    name: Frontend Tests and Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Check TypeScript
+        run: npm run typecheck
+
+      - name: Run frontend unit tests
+        run: npm test
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser smoke tests
+        run: npx playwright test --retries=0
+
+      - name: Upload frontend build
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          retention-days: 7
+
+      - name: Upload browser failure reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: frontend/test-results/
+          retention-days: 7
+
+  connected:
+    name: Full-Stack Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [backend, frontend]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Start test services
+        run: |
+          docker compose -f docker-compose.test.yml up -d --wait
+
+      - name: Apply test database migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://tester@127.0.0.1:55439/analyst_test
+          AGENT_DATABASE_URL: postgresql+psycopg://test_reader@127.0.0.1:55439/analyst_test
+        run: uv run alembic upgrade head
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run connected browser tests
+        working-directory: frontend
+        env:
+          ANALYST_CONNECTED_SMOKE: "1"
+        run: npx playwright test --retries=0
+
+      - name: Upload integration failure reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: connected-test-results
+          path: frontend/test-results/
+          retention-days: 7
+
+      - name: Clean up test services
+        if: always()
+        run: |
+          docker compose -f docker-compose.test.yml down -v
